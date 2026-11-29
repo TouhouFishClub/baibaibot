@@ -779,73 +779,74 @@
       return Array.isArray(mat.sources) && mat.sources.length > 0
     }
 
-    function renderMaterialSources(materials) {
-      const escapeSource = value => String(value || '').replace(/[&<>\"']/g, ch => ({
+    function escapeSource(value) {
+      return String(value || '').replace(/[&<>\"']/g, ch => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;'
       }[ch]))
-      let html = '<div class="material-source-section"><div class="section-title">材料出处</div>'
-      for (const material of materials) {
-        const seen = new Set()
-        const sources = (material.sources || []).filter(source => {
-          const label = String(source.label || '').replace(/×\d+$/, '')
-          const key = [source.kind || '', source.formId || '', source.shopName || '', source.tabId || '', source.guideId || '', label].join('|')
-          if (seen.has(key)) return false
-          seen.add(key)
-          return true
-        })
-        if (!sources.length) continue
-        for (const source of sources) {
-          const kind = source.kind === 'collect' ? '采集' : (source.kind === 'npc_shop' ? 'NPC购买' : (source.kind === 'npc_exchange' ? 'NPC兑换' : '地下城奖励'))
-          const label = String(source.label || '').replace(/×\d+$/, '')
-          html += `
-            <div class="source-recipe-block">
-              <div class="source-recipe-icon"><img src="${getImageUrl(material.id)}" onerror="this.style.display='none'" /></div>
-              <div class="source-recipe-content">
-                <div class="source-recipe-header">
-                  <span class="source-recipe-name">${escapeSource(material.name)}</span>
-                  <span class="source-recipe-kind">${escapeSource(kind)}</span>
-                </div>
-                <span class="source-recipe-label">${escapeSource(label)}</span>
-              </div>
+    }
+
+    function sourceKindName(source) {
+      return source.kind === 'collect' ? '采集' : (source.kind === 'npc_shop' ? 'NPC购买' : (source.kind === 'npc_exchange' ? 'NPC兑换' : '地下城奖励'))
+    }
+
+    function sourceLabel(source) {
+      return String(source.label || '').replace(/×\d+$/, '')
+    }
+
+    // 出处并列写在同一格里，类型和文字都相同的只留一条。
+    function uniqueSources(sources) {
+      const seen = new Set()
+      return (sources || []).filter(source => {
+        const key = `${source.kind || ''}|${sourceLabel(source)}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+    }
+
+    // 同一个物品的出处合并成一格：名字和出处类型只写一次，每条出处占一行。
+    function renderSourceBlock(itemId, name, sources) {
+      const kinds = [...new Set(sources.map(sourceKindName))]
+      const lines = sources.map(sourceLabel)
+      return `
+        <div class="source-recipe-block">
+          <div class="source-recipe-icon"><img src="${getImageUrl(itemId)}" onerror="this.style.display='none'" /></div>
+          <div class="source-recipe-content">
+            <div class="source-recipe-header">
+              <span class="source-recipe-name">${escapeSource(name)}</span>
+              <span class="source-recipe-kind">${escapeSource(kinds.join(' / '))}</span>
             </div>
-          `
-        }
+            ${lines.map(line => `<span class="source-recipe-label">${escapeSource(line)}</span>`).join('')}
+          </div>
+        </div>
+      `
+    }
+
+    function renderMaterialSources(materials) {
+      // 同名材料只占一格，例如木柴的三种采集方式并列写在同一格里。
+      const groups = new Map()
+      for (const material of materials) {
+        const key = String(material.name || material.id)
+        if (!groups.has(key)) groups.set(key, { id: material.id, name: material.name, sources: [] })
+        groups.get(key).sources.push(...(material.sources || []))
+      }
+      let html = '<div class="material-source-section"><div class="section-title">材料出处</div>'
+      for (const group of groups.values()) {
+        const sources = uniqueSources(group.sources)
+        if (!sources.length) continue
+        html += renderSourceBlock(group.id, group.name, sources)
       }
       return html + '</div>'
     }
 
     function renderProductSources(product) {
-      const escapeSource = value => String(value || '').replace(/[&<>\"']/g, ch => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;'
-      }[ch]))
-      const sources = product.sources || []
+      const sources = uniqueSources(product.sources)
       let html = '<div class="product-sources"><div class="section-title">物品来源</div>'
-      const seen = new Set()
-      const uniqueSources = sources.filter(source => {
-        const label = String(source.label || '').replace(/×\d+$/, '')
-        const key = [source.kind || '', source.formId || '', source.shopName || '', source.tabId || '', source.guideId || '', label].join('|')
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      for (const source of uniqueSources.slice(0, 20)) {
-        const kind = source.kind === 'collect' ? '采集' : (source.kind === 'npc_shop' ? 'NPC购买' : (source.kind === 'npc_exchange' ? 'NPC兑换' : '地下城奖励'))
-        const label = String(source.label || '').replace(/×\d+$/, '')
-        html += `
-          <div class="source-recipe-block">
-            <div class="source-recipe-icon"><img src="${getImageUrl(product.id)}" onerror="this.style.display='none'" /></div>
-            <div class="source-recipe-content">
-              <div class="source-recipe-header">
-                <span class="source-recipe-name">${escapeSource(product.name)}</span>
-                <span class="source-recipe-kind">${escapeSource(kind)}</span>
-              </div>
-              <span class="source-recipe-label">${escapeSource(label)}</span>
-            </div>
-          </div>
-        `
+      if (sources.length > 0) {
+        html += renderSourceBlock(product.id, product.name, sources.slice(0, 20))
       }
-      if (uniqueSources.length > 20) {
-        html += `<div class="product-source">还有 ${uniqueSources.length - 20} 条来源</div>`
+      if (sources.length > 20) {
+        html += `<div class="product-source">还有 ${sources.length - 20} 条来源</div>`
       }
       return html + '</div>'
     }
