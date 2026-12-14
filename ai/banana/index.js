@@ -209,8 +209,11 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
 
   if (mode === 'standard') {
     if (urlList) requestBody.img_url = urlList;
-  } else if (mode === 'nb3' || mode === 'nb2') {
-    if (mode === 'nb2' && options.size) requestBody.imageSize = options.size;
+  } else if (mode === 'nb3') {
+    if (options.aspectRatio) requestBody.size = options.aspectRatio;
+    if (urlList) requestBody.images = urlList.slice(0, 14);
+  } else if (mode === 'nb2') {
+    if (options.size) requestBody.imageSize = options.size;
     if (options.aspectRatio) requestBody.aspectRatio = options.aspectRatio;
     if (urlList) requestBody.urls = urlList.join(',');
   } else {
@@ -223,6 +226,9 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
   
   console.log('POST数据长度:', postData.length, '字节');
   console.log('JSON对象:', JSON.stringify(requestBody, null, 2).substring(0, 500));
+  if (mode === 'nb3') {
+    console.log('[NB3] 调用参数:', postData);
+  }
   console.log('========================================');
 
   const requestOptions = {
@@ -246,6 +252,9 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
       });
 
       res.on('end', async () => {
+        if (mode === 'nb3') {
+          console.log('[NB3] 提交返回:', data);
+        }
         try {
           const response = JSON.parse(data);
           
@@ -435,6 +444,9 @@ async function getAsyncGeneratedImageUrl(taskId, mode) {
     });
 
     const status = response && response.data ? Number(response.data.status) : NaN;
+    if (mode === 'nb3' && (response.code !== 200 || status === 2 || status === 3)) {
+      console.log('[NB3] 查询结果:', JSON.stringify(response));
+    }
     if (response.code !== 200) throw new Error(response.msg || '查询任务结果失败');
     if (status === 2) {
       const imageUrl = findGeneratedImageUrl(response);
@@ -1307,9 +1319,9 @@ function getNanoBananaSizeHelp(variant, callback) {
   if (variant === 'nb3') {
     callback(`nb3 尺寸和比例
 
-请求格式与 nb2 相同：比例字段 aspectRatio，参考图字段 urls
-分辨率固定为默认 1K，--size / -s 会被忽略
---ratio / -r：${NB2_RATIOS.join(' ')}，不写默认 auto
+resolution 不传，接口默认 1k，--size / -s 会被忽略
+--ratio / -r 写入 size：${NB2_RATIOS.join(' ')}，不写默认 auto
+参考图写入 images 数组，最多 14 张
 
 示例：nb3 -r 9:16 手办化`);
     return;
@@ -1356,7 +1368,7 @@ nbp -s 4k -r 5:4 [提示词]
 尺寸：1K 2K 4K，默认 1K
 比例：auto 1:1 16:9 9:16 4:3 3:4 3:2 2:3 5:4 4:5 21:9，nb2 另支持 1:4 1:8 4:1 8:1
 
-nb3 与 nb2 使用同一套字段，分辨率固定默认 1K，-s 会被忽略：
+nb3 不传 resolution，默认 1k；比例用 size，参考图用 images：
 nb3 -r 9:16 [提示词]
 
 注：nbp 为 Pro，nb2 为 Nano Banana 2.1，nb3 为 Nano Banana 3
