@@ -2242,6 +2242,35 @@ function handle_msg_D2(content,from,name,groupid,callback,groupName,nickname,msg
     return;
   }
 
+  // nb3 (Nano Banana 3) 必须先于 nb，避免被 nb 吃掉
+  let shouldTriggerNb3 = false;
+  if (isReply) {
+    shouldTriggerNb3 = lowerContent.includes('nb3');
+  } else {
+    shouldTriggerNb3 = lowerContent.startsWith('nb3');
+  }
+
+  if (shouldTriggerNb3) {
+    if (wantsFlagHelp) {
+      getNanoBananaSizeHelp('nb3', callback);
+    }
+    else if (lowerContent.trim() === 'nb3' || lowerContent.trim() === 'nb3 help') {
+      getNanoBananaHelp(callback, from, groupid);
+    }
+    else if (lowerContent.trim() === 'nb3 词条' ||
+           lowerContent.trim() === 'nb3 内置' ||
+           lowerContent.trim() === 'nb3 内置词条' ||
+           lowerContent.trim() === 'nb3词条' ||
+           lowerContent.trim() === 'nb3内置' ||
+           lowerContent.trim() === 'nb3内置词条') {
+      getNanoBananaPresets(callback);
+    }
+    else {
+      nanoBananaReply(content, from, name, groupid, callback, groupName, nickname, 'group', port, msgObjSource, false, 'nb3');
+    }
+    return;
+  }
+
   // nb2 (Nano Banana 2.1) 必须先于 nb，避免被 nb 吃掉
   let shouldTriggerNb2 = false;
   if (isReply) {

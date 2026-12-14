@@ -50,10 +50,12 @@ const API_URL = 'https://api.wuyinkeji.com/api/img/nanoBanana';
 // const API_URL_PRO = 'https://api.wuyinkeji.com/api/img/nanoBanana-pro';
 const API_URL_PRO = 'https://api.wuyinkeji.com/api/async/image_nanoBanana_pro';
 const API_URL_NB2 = 'https://api.wuyinkeji.com/api/async/NanoBanana2.1';
+const API_URL_NB3 = 'https://api.wuyinkeji.com/api/async/image_nanobanana_3';
 
 const IMAGE_SIZES = ['1K', '2K', '4K'];
 const NBP_RATIOS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9'];
 const NB2_RATIOS = NBP_RATIOS.concat(['1:4', '1:8', '4:1', '8:1']);
+const NB3_RATIOS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9', '1:4', '4:1', '1:8', '8:1'];
 
 /**
  * 调用NanoBanana API生成图片（Promise版本）
@@ -113,9 +115,42 @@ function takeImageFlags(input, allowedRatios) {
   };
 }
 
+function takeNb3Flags(input) {
+  const tokens = input.split(/\s+/).filter(Boolean);
+  const kept = [];
+  let aspectRatio = null;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i].toLowerCase();
+    if (token === '--size' || token === '-s') {
+      const ignored = tokens[++i];
+      console.log(`[NB3] 忽略尺寸参数，固定使用默认 1K: ${ignored || ''}`);
+      continue;
+    }
+    if (token === '--ratio' || token === '-r') {
+      aspectRatio = tokens[++i];
+      if (!aspectRatio) return { error: '请在 --ratio/-r 后面写比例，例如 9:16' };
+      continue;
+    }
+    kept.push(tokens[i]);
+  }
+
+  const ratioResult = normalizeAspectRatio(aspectRatio, NB3_RATIOS);
+  if (ratioResult && ratioResult.error) return ratioResult;
+
+  return {
+    text: kept.join(' ').trim(),
+    aspectRatio: ratioResult ? ratioResult.value : null
+  };
+}
+
 function findGeneratedImageUrl(response) {
   if (response && response.data && typeof response.data.image_url === 'string') {
     return response.data.image_url;
+  }
+  if (response && response.data && Array.isArray(response.data.result)) {
+    const resultUrl = response.data.result.find((item) => typeof item === 'string' && /^https?:\/\//i.test(item));
+    if (resultUrl) return resultUrl;
   }
 
   const found = [];
@@ -146,11 +181,13 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
 
   const mode = options.mode || (isPro ? 'pro' : 'standard');
   // 旧 Pro 路径：/api/img/nanoBanana-pro，结果走 /api/img/drawDetail
-  const apiPath = mode === 'nb2'
-    ? '/api/async/NanoBanana2.1'
-    : (mode === 'pro' ? '/api/async/image_nanoBanana_pro' : '/api/img/nanoBanana');
+  const apiPath = mode === 'nb3'
+    ? '/api/async/image_nanobanana_3'
+    : (mode === 'nb2'
+      ? '/api/async/NanoBanana2.1'
+      : (mode === 'pro' ? '/api/async/image_nanoBanana_pro' : '/api/img/nanoBanana'));
   const modelName = 'nano-banana';
-  const versionText = mode === 'nb2' ? '2.1' : (mode === 'pro' ? 'Pro' : '标准');
+  const versionText = mode === 'nb3' ? '3' : (mode === 'nb2' ? '2.1' : (mode === 'pro' ? 'Pro' : '标准'));
 
   // 调试日志：打印即将发送的参数
   console.log(`========== 准备调用NanoBanana API (${versionText}版) ==========`);
@@ -167,12 +204,16 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
     console.log('完整URL:', imgUrl);
   }
 
-  // 标准版仍走旧接口。Pro / nb2 走异步接口，主机不变。
+  // 标准版仍走旧接口。Pro / nb2 / nb3 走异步接口，主机不变。
   const requestBody = mode === 'standard' ? { model: modelName, prompt: prompt } : { prompt: prompt };
   const urlList = imgUrl ? (Array.isArray(imgUrl) ? imgUrl : [imgUrl]) : null;
 
   if (mode === 'standard') {
     if (urlList) requestBody.img_url = urlList;
+  } else if (mode === 'nb3') {
+    if (options.aspectRatio) requestBody.size = options.aspectRatio;
+    if (urlList) requestBody.images = urlList.slice(0, 14);
+    if (urlList && urlList.length > 14) console.log(`[NB3] 参考图超过 14 张，只提交前 14 张`);
   } else if (mode === 'nb2') {
     if (options.size) requestBody.imageSize = options.size;
     if (options.aspectRatio) requestBody.aspectRatio = options.aspectRatio;
@@ -573,7 +614,7 @@ function applyPresetPrompt(userPrompt) {
  * @returns {Object} 解析结果 {prompt, imgUrl, replyMessageId}
  */
 function parseUserInput(content, isPro = false, variant = null) {
-  const mode = variant === 'nb2' ? 'nb2' : (isPro ? 'pro' : 'standard');
+  const mode = variant === 'nb3' ? 'nb3' : (variant === 'nb2' ? 'nb2' : (isPro ? 'pro' : 'standard'));
   let input = content;
   let replyMessageId = null;
 
@@ -586,7 +627,7 @@ function parseUserInput(content, isPro = false, variant = null) {
     console.log(`检测到回复消息，消息ID: ${replyMessageId}`);
     
     const lowerContent = content.toLowerCase();
-    const keyword = mode === 'nb2' ? 'nb2' : (mode === 'pro' ? 'nbp' : null);
+    const keyword = mode === 'nb3' ? 'nb3' : (mode === 'nb2' ? 'nb2' : (mode === 'pro' ? 'nbp' : null));
     let keywordIndex = -1;
     if (keyword) {
       keywordIndex = lowerContent.indexOf(keyword);
@@ -605,7 +646,9 @@ function parseUserInput(content, isPro = false, variant = null) {
     }
   }
 
-  if (mode === 'nb2') {
+  if (mode === 'nb3') {
+    input = input.replace(/^nb3\s*/i, '').trim();
+  } else if (mode === 'nb2') {
     input = input.replace(/^nb2\s*/i, '').trim();
   } else if (mode === 'pro') {
     input = input.replace(/^(banana|nbp)\s*/i, '').trim();
@@ -615,7 +658,12 @@ function parseUserInput(content, isPro = false, variant = null) {
 
   let size = null;
   let aspectRatio = null;
-  if (mode === 'pro' || mode === 'nb2') {
+  if (mode === 'nb3') {
+    const flagged = takeNb3Flags(input);
+    if (flagged.error) return { error: flagged.error };
+    input = flagged.text;
+    aspectRatio = flagged.aspectRatio;
+  } else if (mode === 'pro' || mode === 'nb2') {
     const flagged = takeImageFlags(input, mode === 'nb2' ? NB2_RATIOS : NBP_RATIOS);
     if (flagged.error) return { error: flagged.error };
     input = flagged.text;
@@ -1048,8 +1096,8 @@ function checkPermission(from, groupid) {
  * @param {boolean} isPro - 是否使用Pro版本（可选，默认false）
  */
 async function nanoBananaReply(content, from, name, groupid, callback, groupName, nickname, message_type, port, context, isPro = false, variant = null) {
-  const mode = variant === 'nb2' ? 'nb2' : (isPro ? 'pro' : 'standard');
-  const versionText = mode === 'nb2' ? '2.1' : (mode === 'pro' ? 'Pro' : '标准');
+  const mode = variant === 'nb3' ? 'nb3' : (variant === 'nb2' ? 'nb2' : (isPro ? 'pro' : 'standard'));
+  const versionText = mode === 'nb3' ? '3' : (mode === 'nb2' ? '2.1' : (mode === 'pro' ? 'Pro' : '标准'));
   console.log(`NanoBanana请求 (${versionText}版) - 用户: ${name}(${from}), 群组: ${groupid}, 内容: ${content}`);
   
   // 检查权限（无权限时静默返回，不回复提示）
@@ -1162,8 +1210,12 @@ async function nanoBananaReply(content, from, name, groupid, callback, groupName
   }
 
   // 显示处理中的消息
-  let statusMessage = mode === 'nb2' ? '🎨 正在使用NanoBanana 2.1' : (mode === 'pro' ? '🎨 正在使用NanoBanana Pro' : '🎨 正在使用NanoBanana');
-  if (parseResult.size || parseResult.aspectRatio) {
+  let statusMessage = mode === 'nb3'
+    ? '🎨 正在使用NanoBanana 3'
+    : (mode === 'nb2' ? '🎨 正在使用NanoBanana 2.1' : (mode === 'pro' ? '🎨 正在使用NanoBanana Pro' : '🎨 正在使用NanoBanana'));
+  if (mode === 'nb3') {
+    statusMessage += ` 1K${parseResult.aspectRatio ? ' ' + parseResult.aspectRatio : ''}`;
+  } else if (parseResult.size || parseResult.aspectRatio) {
     statusMessage += ` ${[parseResult.size, parseResult.aspectRatio].filter(Boolean).join(' ')}`;
   }
   if (presetResult.isPreset) {
@@ -1241,9 +1293,9 @@ function getNanoBananaPresets(callback) {
   
   message += `\n\n━━━━━━━━━━━━━━━━━━\n`;
   message += `使用方法：\n`;
-  message += `回复图片 + banana/nb/nb2/nbp [词条名]\n`;
-  message += `例如：nb2 手办化 或 nbp -s 4k -r 5:4 手办化\n`;
-  message += `注：nbp为Pro，nb2为2.1\n\n`;
+  message += `回复图片 + banana/nb/nb2/nb3/nbp [词条名]\n`;
+  message += `例如：nb3 手办化 或 nbp -s 4k -r 5:4 手办化\n`;
+  message += `注：nbp为Pro，nb2为2.1，nb3为3且固定1K\n\n`;
   message += `查看帮助：banana help 或 nb help 或 nbp help`;
   
   callback(message);
@@ -1257,6 +1309,16 @@ function getNanoBananaPresets(callback) {
  */
 function getNanoBananaSizeHelp(variant, callback) {
   const sizes = IMAGE_SIZES.join(' ');
+  if (variant === 'nb3') {
+    callback(`nb3 比例
+
+分辨率固定为默认 1K，--size / -s 会被忽略
+--ratio / -r：${NB3_RATIOS.join(' ')}，不写默认 auto
+参考图最多 14 张
+
+示例：nb3 -r 9:16 手办化`);
+    return;
+  }
   if (variant === 'nb2') {
     callback(`nb2 尺寸和比例
 
@@ -1288,10 +1350,10 @@ nb2 --ratio / -r：${NB2_RATIOS.join(' ')}
 function getNanoBananaHelp(callback, from = null, groupid = null) {
   let helpText = `🍌 NanoBanana AI图片生成帮助
 
-用法（支持 banana / nb / nb2 / nbp 指令）：
-banana/nb/nb2/nbp [提示词] - 根据提示词生成图片
-banana/nb/nb2/nbp [提示词] [图片URL] - 基于参考图片和提示词生成图片
-回复图片消息 + banana/nb/nb2/nbp [提示词] - 基于回复的图片生成新图片
+用法（支持 banana / nb / nb2 / nb3 / nbp 指令）：
+banana/nb/nb2/nb3/nbp [提示词] - 根据提示词生成图片
+banana/nb/nb2/nb3/nbp [提示词] [图片URL] - 基于参考图片和提示词生成图片
+回复图片消息 + banana/nb/nb2/nb3/nbp [提示词] - 基于回复的图片生成新图片
 
 nbp / nb2 可指定尺寸和比例：
 nbp --size 4k --ratio 5:4 [提示词]
@@ -1299,12 +1361,15 @@ nbp -s 4k -r 5:4 [提示词]
 尺寸：1K 2K 4K，默认 1K
 比例：auto 1:1 16:9 9:16 4:3 3:4 3:2 2:3 5:4 4:5 21:9，nb2 另支持 1:4 1:8 4:1 8:1
 
-注：nbp 为 Pro，nb2 为 Nano Banana 2.1
+nb3 分辨率固定默认 1K，-s 会被忽略，比例用 -r：
+nb3 -r 9:16 [提示词]
+
+注：nbp 为 Pro，nb2 为 Nano Banana 2.1，nb3 为 Nano Banana 3
 
 查看功能：
 banana/nb/nbp 词条 / banana/nb/nbp 内置 / banana/nb/nbp 内置词条 - 查看所有预置效果
 banana/nb/nbp help / banana/nb/nbp - 查看帮助信息
-nb --help / nb2 --help / nbp --help - 查看尺寸和比例
+nb --help / nb2 --help / nb3 --help / nbp --help - 查看尺寸和比例
 
 示例：
 banana 一只可爱的小猫咪
