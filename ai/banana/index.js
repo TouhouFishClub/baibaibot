@@ -50,7 +50,7 @@ const API_URL = 'https://api.wuyinkeji.com/api/img/nanoBanana';
 // const API_URL_PRO = 'https://api.wuyinkeji.com/api/img/nanoBanana-pro';
 const API_URL_PRO = 'https://api.wuyinkeji.com/api/async/image_nanoBanana_pro';
 const API_URL_NB2 = 'https://api.wuyinkeji.com/api/async/NanoBanana2.1';
-const API_URL_NB3 = 'https://api.wuyinkeji.com/api/async/image_nanobanana_3';
+const API_URL_NB3 = 'https://api.scapi.net/api/async/image_nanobanana_3';
 
 const IMAGE_SIZES = ['1K', '2K', '4K'];
 const NBP_RATIOS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9'];
@@ -204,7 +204,7 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
     console.log('完整URL:', imgUrl);
   }
 
-  // 标准版仍走旧接口。Pro / nb2 / nb3 走异步接口，主机不变。
+  // 标准版仍走旧接口。Pro / nb2 走 wuyinkeji 的异步接口。nb3 走 scapi.net。
   const requestBody = mode === 'standard' ? { model: modelName, prompt: prompt } : { prompt: prompt };
   const urlList = imgUrl ? (Array.isArray(imgUrl) ? imgUrl : [imgUrl]) : null;
 
@@ -231,7 +231,7 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
   console.log('========================================');
 
   const requestOptions = {
-    hostname: 'api.wuyinkeji.com',
+    hostname: mode === 'nb3' ? 'api.scapi.net' : 'api.wuyinkeji.com',
     port: 443,
     path: apiPath,
     method: 'POST',
@@ -411,7 +411,7 @@ async function getAsyncGeneratedImageUrl(taskId, mode) {
   const pollInterval = 5000;
   const maxRetries = mode === 'pro' ? 96 : 60;
   const options = {
-    hostname: 'api.wuyinkeji.com',
+    hostname: mode === 'nb3' ? 'api.scapi.net' : 'api.wuyinkeji.com',
     port: 443,
     path: `/api/async/detail?id=${encodeURIComponent(taskId)}`,
     method: 'GET',
