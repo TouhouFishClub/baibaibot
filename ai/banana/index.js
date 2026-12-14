@@ -114,16 +114,19 @@ function takeImageFlags(input, allowedRatios) {
   };
 }
 
+const NB3_RESOLUTIONS = ['1k', '2k', '4k', '8k'];
+
 function takeNb3Flags(input) {
   const tokens = input.split(/\s+/).filter(Boolean);
   const kept = [];
+  let rawResolution = null;
   let aspectRatio = null;
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
     if (token === '--size' || token === '-s') {
-      const ignored = tokens[++i];
-      console.log(`[NB3] 忽略尺寸参数，固定使用默认 1K: ${ignored || ''}`);
+      rawResolution = tokens[++i];
+      if (!rawResolution) return { error: '请在 --size/-s 后面写分辨率，例如 1k' };
       continue;
     }
     if (token === '--ratio' || token === '-r') {
@@ -134,12 +137,17 @@ function takeNb3Flags(input) {
     kept.push(tokens[i]);
   }
 
+  const resolution = rawResolution ? String(rawResolution).toLowerCase() : '1k';
+  if (!NB3_RESOLUTIONS.includes(resolution)) {
+    return { error: `不支持的分辨率 ${rawResolution}，可选 ${NB3_RESOLUTIONS.join(' ')}` };
+  }
   const ratioResult = normalizeAspectRatio(aspectRatio, NB2_RATIOS);
   if (ratioResult && ratioResult.error) return ratioResult;
 
   return {
     text: kept.join(' ').trim(),
-    aspectRatio: ratioResult ? ratioResult.value : null
+    resolution,
+    aspectRatio: ratioResult ? ratioResult.value : '9:16'
   };
 }
 
@@ -210,7 +218,8 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
   if (mode === 'standard') {
     if (urlList) requestBody.img_url = urlList;
   } else if (mode === 'nb3') {
-    if (options.aspectRatio) requestBody.size = options.aspectRatio;
+    requestBody.resolution = options.size || '1k';
+    requestBody.size = options.aspectRatio || '9:16';
     if (urlList) requestBody.images = urlList.slice(0, 14);
   } else if (mode === 'nb2') {
     if (options.size) requestBody.imageSize = options.size;
@@ -669,6 +678,7 @@ function parseUserInput(content, isPro = false, variant = null) {
     const flagged = takeNb3Flags(input);
     if (flagged.error) return { error: flagged.error };
     input = flagged.text;
+    size = flagged.resolution;
     aspectRatio = flagged.aspectRatio;
   } else if (mode === 'pro' || mode === 'nb2') {
     const flagged = takeImageFlags(input, mode === 'nb2' ? NB2_RATIOS : NBP_RATIOS);
@@ -1221,7 +1231,7 @@ async function nanoBananaReply(content, from, name, groupid, callback, groupName
     ? '🎨 正在使用NanoBanana 3'
     : (mode === 'nb2' ? '🎨 正在使用NanoBanana 2.1' : (mode === 'pro' ? '🎨 正在使用NanoBanana Pro' : '🎨 正在使用NanoBanana'));
   if (mode === 'nb3') {
-    statusMessage += ` 1K${parseResult.aspectRatio ? ' ' + parseResult.aspectRatio : ''}`;
+    statusMessage += ` ${parseResult.size || '1k'} ${parseResult.aspectRatio || '9:16'}`;
   } else if (parseResult.size || parseResult.aspectRatio) {
     statusMessage += ` ${[parseResult.size, parseResult.aspectRatio].filter(Boolean).join(' ')}`;
   }
@@ -1302,7 +1312,7 @@ function getNanoBananaPresets(callback) {
   message += `使用方法：\n`;
   message += `回复图片 + banana/nb/nb2/nb3/nbp [词条名]\n`;
   message += `例如：nb3 手办化 或 nbp -s 4k -r 5:4 手办化\n`;
-  message += `注：nbp为Pro，nb2为2.1，nb3为3且固定1K\n\n`;
+  message += `注：nbp为Pro，nb2为2.1，nb3为3，默认 1k 和 9:16\n\n`;
   message += `查看帮助：banana help 或 nb help 或 nbp help`;
   
   callback(message);
@@ -1319,11 +1329,11 @@ function getNanoBananaSizeHelp(variant, callback) {
   if (variant === 'nb3') {
     callback(`nb3 尺寸和比例
 
-resolution 不传，接口默认 1k，--size / -s 会被忽略
---ratio / -r 写入 size：${NB2_RATIOS.join(' ')}，不写默认 auto
+--size / -s 写入 resolution：${NB3_RESOLUTIONS.join(' ')}，不写默认 1k
+--ratio / -r 写入 size：${NB2_RATIOS.join(' ')}，不写默认 9:16
 参考图写入 images 数组，最多 14 张
 
-示例：nb3 -r 9:16 手办化`);
+示例：nb3 -s 1k -r 9:16 手办化`);
     return;
   }
   if (variant === 'nb2') {
@@ -1368,8 +1378,8 @@ nbp -s 4k -r 5:4 [提示词]
 尺寸：1K 2K 4K，默认 1K
 比例：auto 1:1 16:9 9:16 4:3 3:4 3:2 2:3 5:4 4:5 21:9，nb2 另支持 1:4 1:8 4:1 8:1
 
-nb3 不传 resolution，默认 1k；比例用 size，参考图用 images：
-nb3 -r 9:16 [提示词]
+nb3 每次都传 resolution 和 size，默认 1k 和 9:16：
+nb3 -s 1k -r 9:16 [提示词]
 
 注：nbp 为 Pro，nb2 为 Nano Banana 2.1，nb3 为 Nano Banana 3
 
