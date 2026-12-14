@@ -50,12 +50,11 @@ const API_URL = 'https://api.wuyinkeji.com/api/img/nanoBanana';
 // const API_URL_PRO = 'https://api.wuyinkeji.com/api/img/nanoBanana-pro';
 const API_URL_PRO = 'https://api.wuyinkeji.com/api/async/image_nanoBanana_pro';
 const API_URL_NB2 = 'https://api.wuyinkeji.com/api/async/NanoBanana2.1';
-const API_URL_NB3 = 'https://api.scapi.net/api/async/image_nanobanana_3';
+const API_URL_NB3 = 'https://api.wuyinkeji.com/api/async/image_nanobanana_3';
 
 const IMAGE_SIZES = ['1K', '2K', '4K'];
 const NBP_RATIOS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9'];
 const NB2_RATIOS = NBP_RATIOS.concat(['1:4', '1:8', '4:1', '8:1']);
-const NB3_RATIOS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9', '1:4', '4:1', '1:8', '8:1'];
 
 /**
  * 调用NanoBanana API生成图片（Promise版本）
@@ -135,7 +134,7 @@ function takeNb3Flags(input) {
     kept.push(tokens[i]);
   }
 
-  const ratioResult = normalizeAspectRatio(aspectRatio, NB3_RATIOS);
+  const ratioResult = normalizeAspectRatio(aspectRatio, NB2_RATIOS);
   if (ratioResult && ratioResult.error) return ratioResult;
 
   return {
@@ -204,18 +203,14 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
     console.log('完整URL:', imgUrl);
   }
 
-  // 标准版仍走旧接口。Pro / nb2 走 wuyinkeji 的异步接口。nb3 走 scapi.net。
+  // 标准版仍走旧接口。Pro / nb2 / nb3 都走 wuyinkeji 的异步接口。
   const requestBody = mode === 'standard' ? { model: modelName, prompt: prompt } : { prompt: prompt };
   const urlList = imgUrl ? (Array.isArray(imgUrl) ? imgUrl : [imgUrl]) : null;
 
   if (mode === 'standard') {
     if (urlList) requestBody.img_url = urlList;
-  } else if (mode === 'nb3') {
-    if (options.aspectRatio) requestBody.size = options.aspectRatio;
-    if (urlList) requestBody.images = urlList.slice(0, 14);
-    if (urlList && urlList.length > 14) console.log(`[NB3] 参考图超过 14 张，只提交前 14 张`);
-  } else if (mode === 'nb2') {
-    if (options.size) requestBody.imageSize = options.size;
+  } else if (mode === 'nb3' || mode === 'nb2') {
+    if (mode === 'nb2' && options.size) requestBody.imageSize = options.size;
     if (options.aspectRatio) requestBody.aspectRatio = options.aspectRatio;
     if (urlList) requestBody.urls = urlList.join(',');
   } else {
@@ -231,7 +226,7 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
   console.log('========================================');
 
   const requestOptions = {
-    hostname: mode === 'nb3' ? 'api.scapi.net' : 'api.wuyinkeji.com',
+    hostname: 'api.wuyinkeji.com',
     port: 443,
     path: apiPath,
     method: 'POST',
@@ -411,7 +406,7 @@ async function getAsyncGeneratedImageUrl(taskId, mode) {
   const pollInterval = 5000;
   const maxRetries = mode === 'pro' ? 96 : 60;
   const options = {
-    hostname: mode === 'nb3' ? 'api.scapi.net' : 'api.wuyinkeji.com',
+    hostname: 'api.wuyinkeji.com',
     port: 443,
     path: `/api/async/detail?id=${encodeURIComponent(taskId)}`,
     method: 'GET',
@@ -1310,11 +1305,11 @@ function getNanoBananaPresets(callback) {
 function getNanoBananaSizeHelp(variant, callback) {
   const sizes = IMAGE_SIZES.join(' ');
   if (variant === 'nb3') {
-    callback(`nb3 比例
+    callback(`nb3 尺寸和比例
 
+请求格式与 nb2 相同：比例字段 aspectRatio，参考图字段 urls
 分辨率固定为默认 1K，--size / -s 会被忽略
---ratio / -r：${NB3_RATIOS.join(' ')}，不写默认 auto
-参考图最多 14 张
+--ratio / -r：${NB2_RATIOS.join(' ')}，不写默认 auto
 
 示例：nb3 -r 9:16 手办化`);
     return;
@@ -1361,7 +1356,7 @@ nbp -s 4k -r 5:4 [提示词]
 尺寸：1K 2K 4K，默认 1K
 比例：auto 1:1 16:9 9:16 4:3 3:4 3:2 2:3 5:4 4:5 21:9，nb2 另支持 1:4 1:8 4:1 8:1
 
-nb3 分辨率固定默认 1K，-s 会被忽略，比例用 -r：
+nb3 与 nb2 使用同一套字段，分辨率固定默认 1K，-s 会被忽略：
 nb3 -r 9:16 [提示词]
 
 注：nbp 为 Pro，nb2 为 Nano Banana 2.1，nb3 为 Nano Banana 3
