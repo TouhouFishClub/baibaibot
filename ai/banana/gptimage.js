@@ -63,9 +63,14 @@ function takeGpiFlags(input) {
   const kept = [];
   let rawSize = null;
   let rawRatio = null;
+  let outputLink = false;
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
+    if (token === '--output' || token === '-o') {
+      outputLink = true;
+      continue;
+    }
     if (token === '--size' || token === '-s') {
       rawSize = tokens[++i];
       continue;
@@ -91,7 +96,7 @@ function takeGpiFlags(input) {
     else console.log(`[GPI] 忽略不支持的比例参数: ${rawRatio}`);
   }
 
-  return { text: kept.join(' ').trim(), resolution, ratio };
+  return { text: kept.join(' ').trim(), resolution, ratio, outputLink };
 }
 
 function parseUserInput(content) {
@@ -117,6 +122,7 @@ function parseUserInput(content) {
   input = flagged.text;
   const resolution = flagged.resolution;
   const ratio = flagged.ratio;
+  const outputLink = flagged.outputLink;
 
   if (!input) {
     return {
@@ -157,7 +163,7 @@ function parseUserInput(content) {
     return { error: '请提供有效的图片生成提示词' };
   }
 
-  return { prompt, imgUrl, replyMessageId, resolution, ratio, hasGif: contentHasGifImage(content) };
+  return { prompt, imgUrl, replyMessageId, resolution, ratio, outputLink, hasGif: contentHasGifImage(content) };
 }
 
 function requestJson(options, requestBody = null, timeout = 10000) {
@@ -634,7 +640,10 @@ async function callGPTImage2API(prompt, urls = null, imageOptions = {}) {
   }
 
   const localPath = await downloadImage(imageUrls[0], createResponse.data.id, longWait ? 120000 : 30000);
-  return `[CQ:image,file=${localPath}]`;
+  const message = imageOptions.outputLink
+    ? `[CQ:image,file=${localPath}]\n原图：${imageUrls[0]}`
+    : `[CQ:image,file=${localPath}]`;
+  return message;
 }
 
 async function gptImageReply(content, from, name, groupid, callback, groupName, nickname, message_type, port, context) {
@@ -700,7 +709,8 @@ async function gptImageReply(content, from, name, groupid, callback, groupName, 
     const result = await callGPTImage2API(finalPrompt, finalImgUrl, {
       resolution: parseResult.resolution,
       ratio: parseResult.ratio,
-      outputFormat: outputGif ? 'gif' : null
+      outputFormat: outputGif ? 'gif' : null,
+      outputLink: parseResult.outputLink
     });
     callback(result);
   } catch (error) {
@@ -740,6 +750,7 @@ function getGptImageSizeHelp(callback) {
 quality 固定为 max
 参考图里有 GIF 时，output_format 会设为 gif
 写了列表以外的尺寸或比例会忽略
+--output / -o：发送结果时附上原图链接
 
 示例：gpi -s 4k -r 4:3 手办化`);
 }

@@ -86,9 +86,14 @@ function takeImageFlags(input, allowedRatios) {
   const kept = [];
   let size = null;
   let aspectRatio = null;
+  let outputLink = false;
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
+    if (token === '--output' || token === '-o') {
+      outputLink = true;
+      continue;
+    }
     if (token === '--size' || token === '-s') {
       size = tokens[++i];
       if (!size) return { error: '请在 --size/-s 后面写尺寸，例如 4k' };
@@ -110,7 +115,8 @@ function takeImageFlags(input, allowedRatios) {
   return {
     text: kept.join(' ').trim(),
     size: sizeResult ? sizeResult.value : null,
-    aspectRatio: ratioResult ? ratioResult.value : null
+    aspectRatio: ratioResult ? ratioResult.value : null,
+    outputLink
   };
 }
 
@@ -121,9 +127,14 @@ function takeNb3Flags(input) {
   const kept = [];
   let rawResolution = null;
   let aspectRatio = null;
+  let outputLink = false;
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
+    if (token === '--output' || token === '-o') {
+      outputLink = true;
+      continue;
+    }
     if (token === '--size' || token === '-s') {
       rawResolution = tokens[++i];
       if (!rawResolution) return { error: '请在 --size/-s 后面写分辨率，例如 1k' };
@@ -147,7 +158,8 @@ function takeNb3Flags(input) {
   return {
     text: kept.join(' ').trim(),
     resolution,
-    aspectRatio: ratioResult ? ratioResult.value : '9:16'
+    aspectRatio: ratioResult ? ratioResult.value : '9:16',
+    outputLink
   };
 }
 
@@ -280,7 +292,10 @@ async function callNanoBananaAPI(prompt, imgUrl, isPro = false, options = {}) {
               // 下载图片到本地
               try {
                 const localPath = await downloadImage(imageUrl, response.data.id, 'nanoBanana');
-                resolve(`[CQ:image,file=${localPath}]`);
+                const message = options.outputLink
+                  ? `[CQ:image,file=${localPath}]\n原图：${imageUrl}`
+                  : `[CQ:image,file=${localPath}]`;
+                resolve(message);
               } catch (downloadError) {
                 let errorMsg = `图片生成成功，但下载失败。图片ID: ${response.data.id}`;
                 errorMsg += `\n下载错误: ${downloadError}`;
@@ -674,18 +689,21 @@ function parseUserInput(content, isPro = false, variant = null) {
 
   let size = null;
   let aspectRatio = null;
+  let outputLink = false;
   if (mode === 'nb3') {
     const flagged = takeNb3Flags(input);
     if (flagged.error) return { error: flagged.error };
     input = flagged.text;
     size = flagged.resolution;
     aspectRatio = flagged.aspectRatio;
+    outputLink = flagged.outputLink;
   } else if (mode === 'pro' || mode === 'nb2') {
     const flagged = takeImageFlags(input, mode === 'nb2' ? NB2_RATIOS : NBP_RATIOS);
     if (flagged.error) return { error: flagged.error };
     input = flagged.text;
     size = flagged.size;
     aspectRatio = flagged.aspectRatio;
+    outputLink = flagged.outputLink;
   }
 
   // 调试日志（可选）
@@ -749,7 +767,8 @@ function parseUserInput(content, isPro = false, variant = null) {
     imgUrl: imgUrl,
     replyMessageId: replyMessageId,
     size: size,
-    aspectRatio: aspectRatio
+    aspectRatio: aspectRatio,
+    outputLink: outputLink
   };
 }
 
@@ -1261,7 +1280,8 @@ async function nanoBananaReply(content, from, name, groupid, callback, groupName
     const result = await callNanoBananaAPI(finalPrompt, finalImgUrl, isPro, {
       mode: mode,
       size: parseResult.size,
-      aspectRatio: parseResult.aspectRatio
+      aspectRatio: parseResult.aspectRatio,
+      outputLink: parseResult.outputLink
     });
     callback(result);
   } catch (error) {
@@ -1332,6 +1352,7 @@ function getNanoBananaSizeHelp(variant, callback) {
 --size / -s 写入 resolution：${NB3_RESOLUTIONS.join(' ')}，不写默认 1k
 --ratio / -r 写入 size：${NB2_RATIOS.join(' ')}，不写默认 9:16
 参考图写入 images 数组，最多 14 张
+--output / -o：发送结果时附上原图链接
 
 示例：nb3 -s 1k -r 9:16 手办化`);
     return;
@@ -1341,6 +1362,7 @@ function getNanoBananaSizeHelp(variant, callback) {
 
 --size / -s：${sizes}，不写默认 1K
 --ratio / -r：${NB2_RATIOS.join(' ')}，不写默认 auto
+--output / -o：发送结果时附上原图链接
 
 示例：nb2 -s 4k -r 4:1 手办化`);
     return;
@@ -1350,6 +1372,7 @@ function getNanoBananaSizeHelp(variant, callback) {
 
 --size / -s：${sizes}，不写默认 1K
 --ratio / -r：${NBP_RATIOS.join(' ')}，不写默认 auto
+--output / -o：发送结果时附上原图链接
 
 示例：nbp -s 4k -r 5:4 手办化`);
     return;
