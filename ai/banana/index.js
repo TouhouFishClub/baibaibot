@@ -81,17 +81,45 @@ function normalizeAspectRatio(raw, allowed) {
   return { value };
 }
 
+function collectImageLinks(raw) {
+  const links = String(raw || '').split(/[,，]/).map((item) => item.trim()).filter(Boolean);
+  if (links.length === 0) return { error: '请在 -l 后面写图片链接，多张用逗号隔开' };
+  for (const link of links) {
+    if (!/^https?:\/\//i.test(link)) return { error: `图片链接无效: ${link}` };
+  }
+  return { links };
+}
+
+function takeLinkArgument(tokens, index) {
+  let raw = tokens[index] || '';
+  let next = index;
+  if (!raw) return { error: '请在 -l 后面写图片链接，多张用逗号隔开', next };
+  while (/[,，]$/.test(raw.trim()) && next + 1 < tokens.length) {
+    raw += tokens[++next];
+  }
+  const parsed = collectImageLinks(raw);
+  if (parsed.error) return { error: parsed.error, next };
+  return { links: parsed.links, next };
+}
 function takeImageFlags(input, allowedRatios) {
   const tokens = input.split(/\s+/).filter(Boolean);
   const kept = [];
   let size = null;
   let aspectRatio = null;
   let outputLink = false;
+  const linkUrls = [];
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
     if (token === '--output' || token === '-o') {
       outputLink = true;
+      continue;
+    }
+    if (token === '--link' || token === '-l') {
+      const parsed = takeLinkArgument(tokens, i + 1);
+      if (parsed.error) return parsed;
+      linkUrls.push(...parsed.links);
+      i = parsed.next;
       continue;
     }
     if (token === '--size' || token === '-s') {
@@ -116,7 +144,8 @@ function takeImageFlags(input, allowedRatios) {
     text: kept.join(' ').trim(),
     size: sizeResult ? sizeResult.value : null,
     aspectRatio: ratioResult ? ratioResult.value : null,
-    outputLink
+    outputLink,
+    linkUrls
   };
 }
 
@@ -128,11 +157,19 @@ function takeNb3Flags(input) {
   let rawResolution = null;
   let aspectRatio = null;
   let outputLink = false;
+  const linkUrls = [];
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
     if (token === '--output' || token === '-o') {
       outputLink = true;
+      continue;
+    }
+    if (token === '--link' || token === '-l') {
+      const parsed = takeLinkArgument(tokens, i + 1);
+      if (parsed.error) return parsed;
+      linkUrls.push(...parsed.links);
+      i = parsed.next;
       continue;
     }
     if (token === '--size' || token === '-s') {
@@ -159,7 +196,8 @@ function takeNb3Flags(input) {
     text: kept.join(' ').trim(),
     resolution,
     aspectRatio: ratioResult ? ratioResult.value : '9:16',
-    outputLink
+    outputLink,
+    linkUrls
   };
 }
 
@@ -690,6 +728,7 @@ function parseUserInput(content, isPro = false, variant = null) {
   let size = null;
   let aspectRatio = null;
   let outputLink = false;
+  let linkUrls = [];
   if (mode === 'nb3') {
     const flagged = takeNb3Flags(input);
     if (flagged.error) return { error: flagged.error };
@@ -697,6 +736,7 @@ function parseUserInput(content, isPro = false, variant = null) {
     size = flagged.resolution;
     aspectRatio = flagged.aspectRatio;
     outputLink = flagged.outputLink;
+    linkUrls = flagged.linkUrls;
   } else if (mode === 'pro' || mode === 'nb2') {
     const flagged = takeImageFlags(input, mode === 'nb2' ? NB2_RATIOS : NBP_RATIOS);
     if (flagged.error) return { error: flagged.error };
@@ -704,6 +744,7 @@ function parseUserInput(content, isPro = false, variant = null) {
     size = flagged.size;
     aspectRatio = flagged.aspectRatio;
     outputLink = flagged.outputLink;
+    linkUrls = flagged.linkUrls;
   }
 
   // 调试日志（可选）
@@ -751,6 +792,11 @@ function parseUserInput(content, isPro = false, variant = null) {
       prompt = input.replace(urlRegex, '').trim();
       imgUrl = urls;
     }
+  }
+
+  if (linkUrls.length > 0) {
+    const current = imgUrl ? (Array.isArray(imgUrl) ? imgUrl : [imgUrl]) : [];
+    imgUrl = [...linkUrls, ...current];
   }
 
   if (!prompt) {
@@ -1352,6 +1398,7 @@ function getNanoBananaSizeHelp(variant, callback) {
 --size / -s 写入 resolution：${NB3_RESOLUTIONS.join(' ')}，不写默认 1k
 --ratio / -r 写入 size：${NB2_RATIOS.join(' ')}，不写默认 9:16
 参考图写入 images 数组，最多 14 张
+-l：用链接作参考图，多张用中英文逗号隔开
 --output / -o：发送结果时附上原图链接
 
 示例：nb3 -s 1k -r 9:16 手办化`);
@@ -1362,6 +1409,7 @@ function getNanoBananaSizeHelp(variant, callback) {
 
 --size / -s：${sizes}，不写默认 1K
 --ratio / -r：${NB2_RATIOS.join(' ')}，不写默认 auto
+-l：用链接作参考图，多张用中英文逗号隔开
 --output / -o：发送结果时附上原图链接
 
 示例：nb2 -s 4k -r 4:1 手办化`);
@@ -1372,6 +1420,7 @@ function getNanoBananaSizeHelp(variant, callback) {
 
 --size / -s：${sizes}，不写默认 1K
 --ratio / -r：${NBP_RATIOS.join(' ')}，不写默认 auto
+-l：用链接作参考图，多张用中英文逗号隔开
 --output / -o：发送结果时附上原图链接
 
 示例：nbp -s 4k -r 5:4 手办化`);

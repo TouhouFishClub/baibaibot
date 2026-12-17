@@ -58,17 +58,46 @@ function applyPresetPrompt(userPrompt) {
 const GPI_RESOLUTIONS = ['1K', '2K', '4K'];
 const GPI_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '5:4', '4:5', '21:9', '9:21', '1:3', '3:1', '2:1', '1:2'];
 
+function collectImageLinks(raw) {
+  const links = String(raw || '').split(/[,，]/).map((item) => item.trim()).filter(Boolean);
+  if (links.length === 0) return { error: '请在 -l 后面写图片链接，多张用逗号隔开' };
+  for (const link of links) {
+    if (!/^https?:\/\//i.test(link)) return { error: `图片链接无效: ${link}` };
+  }
+  return { links };
+}
+
+function takeLinkArgument(tokens, index) {
+  let raw = tokens[index] || '';
+  let next = index;
+  if (!raw) return { error: '请在 -l 后面写图片链接，多张用逗号隔开' };
+  while (/[,，]$/.test(raw.trim()) && next + 1 < tokens.length) {
+    raw += tokens[++next];
+  }
+  const parsed = collectImageLinks(raw);
+  if (parsed.error) return { error: parsed.error };
+  return { links: parsed.links, next };
+}
+
 function takeGpiFlags(input) {
   const tokens = input.split(/\s+/).filter(Boolean);
   const kept = [];
   let rawSize = null;
   let rawRatio = null;
   let outputLink = false;
+  const linkUrls = [];
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i].toLowerCase();
     if (token === '--output' || token === '-o') {
       outputLink = true;
+      continue;
+    }
+    if (token === '--link' || token === '-l') {
+      const parsed = takeLinkArgument(tokens, i + 1);
+      if (parsed.error) return parsed;
+      linkUrls.push(...parsed.links);
+      i = parsed.next;
       continue;
     }
     if (token === '--size' || token === '-s') {
@@ -96,7 +125,7 @@ function takeGpiFlags(input) {
     else console.log(`[GPI] 忽略不支持的比例参数: ${rawRatio}`);
   }
 
-  return { text: kept.join(' ').trim(), resolution, ratio, outputLink };
+  return { text: kept.join(' ').trim(), resolution, ratio, outputLink, linkUrls };
 }
 
 function parseUserInput(content) {
@@ -123,6 +152,7 @@ function parseUserInput(content) {
   const resolution = flagged.resolution;
   const ratio = flagged.ratio;
   const outputLink = flagged.outputLink;
+  const linkUrls = flagged.linkUrls || [];
 
   if (!input) {
     return {
@@ -157,6 +187,11 @@ function parseUserInput(content) {
       prompt = input.replace(urlRegex, '').trim();
       imgUrl = urls;
     }
+  }
+
+  if (linkUrls.length > 0) {
+    const current = imgUrl ? (Array.isArray(imgUrl) ? imgUrl : [imgUrl]) : [];
+    imgUrl = [...linkUrls, ...current];
   }
 
   if (!prompt) {
@@ -750,6 +785,7 @@ function getGptImageSizeHelp(callback) {
 quality 固定为 max
 参考图里有 GIF 时，output_format 会设为 gif
 写了列表以外的尺寸或比例会忽略
+-l：用链接作参考图，多张用中英文逗号隔开
 --output / -o：发送结果时附上原图链接
 
 示例：gpi -s 4k -r 4:3 手办化`);
